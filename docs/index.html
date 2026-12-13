@@ -2,7 +2,7 @@
 <html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AutoHunt · 디아블로 1 HD 벨제붑 자동사냥</title>
+<title>AutoHunt 2.4.3 · 디아블로 1 HD 벨제붑 자동사냥</title>
 <meta name="description" content="벨제붑 1.045 싱글플레이 자동사냥 도우미의 Windows x64 다운로드, 아이템 필터와 단축키 안내">
 <style>
 *{box-sizing:border-box}
@@ -20,18 +20,18 @@ p{margin:8px 0 20px}.download{display:inline-block;background:#efbf78;color:#211
 kbd{background:#272420;border:1px solid #776146;border-bottom-width:3px;padding:6px 12px;color:#ffe0a9;border-radius:5px;margin-right:8px}
 ol{padding-left:24px}li{padding:5px 0 12px 8px}li::marker{color:#efbf78;font-weight:bold}
 aside{border-left:3px solid #d09549;padding:20px 24px;background:#211f1c;margin-bottom:40px}footer{border-top:1px solid #554737;border-bottom:none}
-@media(max-width:820px){header,article{grid-template-columns:1fr;gap:32px;padding:40px 0}nav,.keys{gap:14px;font-size:14px}.keys{justify-content:flex-start}kbd{margin-right:3px;padding:4px 7px}h2{font-size:24px}}
+@media(max-width:820px){header,article{grid-template-columns:minmax(0,1fr);gap:32px;padding:40px 0}nav,.keys{gap:14px;font-size:14px}.keys{justify-content:flex-start}kbd{margin-right:3px;padding:4px 7px}h2{font-size:24px}}
 </style>
-<nav><strong>◆ AUTOHUNT</strong><a href="#start">시작하기</a><a href="https://github.com/2DP/diablo1-auto">GitHub ↗</a></nav>
+<nav><strong>◆ AUTOHUNT 2.4.3</strong><a href="#start">시작하기</a><a href="#combat">전투 설정</a><a href="https://github.com/2DP/diablo1-auto">GitHub ↗</a></nav>
 <main>
 <header><div>
 <small>DIABLO 1 HD &nbsp; / &nbsp; BELZEBUB 1.045</small>
 <h1>AutoHunt</h1>
 <h2>벨제붑 싱글플레이 자동사냥</h2>
 <p>마우스 포인터는 그대로 두고 가까운 몬스터부터 사냥합니다. 던전을 탐색하며 상자를 열고, 설정한 아이템만 줍습니다.</p>
-<a class="download" href="https://github.com/2DP/diablo1-auto/releases/latest/download/AutoHunt.exe">↓ &nbsp; AutoHunt.exe 다운로드</a>
+<a class="download" href="https://github.com/2DP/diablo1-auto/releases/latest/download/AutoHunt.exe">↓ &nbsp; AutoHunt.exe 다운로드 · 2.4.3</a>
 <p class="note">Windows 10·11 x64 &nbsp; · &nbsp; .NET 포함 &nbsp; · &nbsp; 설치 불필요</p>
-<a href="https://github.com/2DP/diablo1-auto/releases/latest">릴리스 정보와 파일 해시 보기 ↗</a>
+<a href="https://github.com/2DP/diablo1-auto/releases/tag/v2.4.3">릴리스 정보와 파일 해시 보기 ↗</a>
 </div><a href="dashboard.png"><img src="dashboard.png" alt="자동사냥 설정 창에서 50골드 이상과 레어, 유니크 장비를 선택한 모습"></a></header>
 <div class="keys"><span><kbd>X</kbd> 시작 / 정지</span><span><kbd>Esc</kbd> 정지</span><span><kbd>End</kbd> 도우미 종료</span></div>
 <article id="start">
@@ -41,13 +41,27 @@ aside{border-left:3px solid #d09549;padding:20px 24px;background:#211f1c;margin-
 <li><b>던전에서 X 누르기</b><br>게임 실행을 누른 뒤 던전에서 메뉴와 인벤토리를 닫으세요. 창을 전환하거나 층이 바뀌면 자동으로 멈춥니다.</li></ol></section>
 <section><small>02 &nbsp; SETTINGS</small><h2>사냥 순서와 수집 기준</h2>
 <h3>몬스터 → 상자와 책장 → 아이템</h3>
-<p>같은 종류에서는 가까운 대상부터 선택합니다. 이동 중 더 가까운 대상이 나타나도 목표를 유지하며, 접근할 수 없거나 반복해서 실패하면 바꿉니다.</p>
+<p>기본 순서입니다. 가장 가까운 적이 10칸 밖에 있으면 3칸 안의 상자와 아이템을 먼저 처리합니다. 두 거리는 상황 설정에서 조절하세요. 바닥 아이템은 대각선을 한 칸으로 계산해 최대 15칸까지만 수집합니다.</p>
 <h3>기본 수집 목록</h3>
 <p>50골드 이상, 레어·유니크 장비, 풀 힐링·활력·풀 활력 포션, 모든 마법책과 타운포탈 스크롤을 줍습니다. 각 탭에서 기준을 바꿀 수 있습니다.</p>
 <h3>사냥과 탐색</h3>
-<p>미방문 구역을 찾아 벽을 돌아갑니다. 문·상자·책장 열기, 공격 거리와 알림음을 조절할 수 있습니다.</p></section>
+<p>벽을 돌아 미방문 구역을 탐색합니다. 문·상자·책장 열기를 개별 설정하고, 우회할 길이 없을 때만 배럴을 부술 수 있습니다. 계단은 직접 이용하세요. 타운포탈 등으로 지역을 이동하면 자동사냥이 꺼집니다. 던전 로딩 후 X로 다시 시작하세요.</p></section>
 </article>
-<aside><b>사용 전 확인하세요</b><br>지원하는 실행 파일의 해시가 일치해야 합니다. 이 비공식 도구는 실행 중인 게임 메모리를 읽고 행동 대기열에 명령을 기록합니다. 게임이 행동 대기열을 해제하면 윈도우 포인터를 옮기지 않고 활성 게임 창에 클릭 메시지를 최대 세 번 보내 복구를 시도합니다. 복구가 안 되면 직접 한 칸 이동하세요. 오작동할 수 있으므로 오프라인 싱글플레이에서만 사용하고 첫 동작을 지켜보세요. 자동 회복과 함정 해제는 지원하지 않습니다.</aside>
+<article id="combat" style="border-top:1px solid #554737">
+<section><small>03 &nbsp; COMBAT</small><h2>전투 전략과 스킬 선택</h2>
+<h3>가까운 적부터 공격하려면</h3>
+<p>전투 전략에서 <b>바로 앞 몬스터 우선</b>을 선택하세요. <b>추격 우선</b>은 기존 목표를 유지합니다. 도망가는 적과 거리를 좁히지 못하면 기본 6칸을 추격한 뒤 6초 동안 다른 적을 찾습니다.</p>
+<h3>적이 몰릴 때만 오른쪽 스킬 쓰기</h3>
+<p>사냥 · 탐색에서 오른쪽 스킬을 켜고 상황 설정에서 <b>바로 옆 몬스터</b>를 체크한 뒤 3마리로 지정해 보세요. 대각선도 포함합니다. 화면 전체 조건까지 체크하면 둘 중 하나만 충족해도 됩니다. 두 조건을 끄면 인원 제한이 없습니다.</p>
+<p>양쪽 슬롯을 켜면 조건이 맞을 때 번갈아 사용합니다. 공격용 스킬을 지정한 뒤 <b>저장 및 적용</b>을 누르세요.</p></section>
+<a href="conditions.png"><img src="conditions.png" alt="상황 설정에서 수집 거리와 오른쪽 스킬의 몬스터 수 조건을 설정하는 화면"></a>
+</article>
+<aside><b>사용 전 확인하세요</b>
+<p>비공식 오프라인 싱글플레이 도구입니다. 지원하는 게임 파일의 해시를 확인한 뒤 게임 메모리를 읽고 행동 대기열에 명령을 기록합니다. 첫 실행은 안전한 곳에서 지켜보세요. 자동 회복과 함정 해제는 지원하지 않습니다.</p>
+<p>생명력 구슬의 붉은 영역이 줄어들면 3초간 전투를 우선합니다. 작은 피해나 화면 배치에 따라 감지가 부정확할 수 있습니다.</p>
+<b>몬스터 앞에서 멈춘다면</b>
+<p>기본 공격과 일부 스킬은 몬스터 ID로 지정합니다. 별도 시전 주문이나 대기열 복구에는 게임 창 클릭 입력을 사용하므로 커서 위치의 영향을 받을 수 있습니다. 복구 입력은 한 번만 보냅니다. 대기열 복구 안내가 뜨면 직접 한 칸 이동하세요.</p>
+</aside>
 </main>
 <footer><span>2DP &nbsp; / &nbsp; diablo1-auto</span><a href="https://github.com/2DP/diablo1-auto/blob/main/AutoHunt.txt">상세 설명서</a><a href="https://github.com/2DP/diablo1-auto/issues">문제 신고 ↗</a></footer>
 </html>

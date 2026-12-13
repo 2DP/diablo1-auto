@@ -11,6 +11,11 @@ public class Options {
  public string GameFile="";
  public bool Gold=true,Rare=true,Unique=true,Magic,Normal,SetGear,Crafted;
  public int Minimum=50,Range=1;
+ public bool LeftSkill=true,RightSkill;
+ public bool ChaseFirst;
+ public bool BreakBarrels=true,Explosive;
+ public int ChaseLimit=6,SafeDistance=10,PickupRadius=3,NearCount=3,ScreenCount=6;
+ public bool RightNear,RightScreen;
  public bool Door=true,Shelf=true,Explore=true,Detour=true,Sound=true;
  public bool[] Chest={true,true,true};
  public bool[] Potion={false,false,true,false,true,false,true};
@@ -21,6 +26,9 @@ public class Options {
  public static Options Parse(Stream input){
   var o=(Options)new XmlSerializer(typeof(Options)).Deserialize(input);
   if(o.Minimum<1||o.Minimum>999999||o.Range<1||o.Range>12||o.Chest.Length!=3||o.Potion.Length!=7||o.Book.Length!=64||o.Scroll.Length!=64)throw new InvalidDataException();
+  if(o.ChaseLimit<1||o.ChaseLimit>30)o.ChaseLimit=6;
+  o.SafeDistance=Math.Clamp(o.SafeDistance,2,30);o.PickupRadius=Math.Clamp(o.PickupRadius,1,8);
+  o.NearCount=Math.Clamp(o.NearCount,1,8);o.ScreenCount=Math.Clamp(o.ScreenCount,1,100);
   return o;
  }
  public static Options Load(){
@@ -50,7 +58,8 @@ partial class Hunt {
   readonly List<Button> tabs=new List<Button>();
   readonly List<Panel> pages=new List<Panel>();
   readonly List<CheckedListBox> lists=new List<CheckedListBox>();
-  NumericUpDown amount,range;
+  NumericUpDown amount,range,chase,safe,radius,near,screen;
+  RadioButton frontFirst,chaseFirst;
   Label status,activity,saveStatus;
   Button save;
   TextBox gamePath;
@@ -82,7 +91,7 @@ partial class Hunt {
   }
   Panel Page(string caption){
    int k=pages.Count;
-   var b=Btn(this,caption,22+144*k,99,138,39,Color.White,muted,()=>ShowTab(k));tabs.Add(b);
+   var b=Btn(this,caption,22+103*k,99,98,39,Color.White,muted,()=>ShowTab(k));tabs.Add(b);
    var page=Add(this,new Panel{BackColor=Color.White},22,148,714,344);pages.Add(page);return page;
   }
   public void ShowTab(int index){
@@ -111,7 +120,11 @@ partial class Hunt {
   }
   void UpdateEnabled(){
    if(amount==null||lists.Count<2)return;
+   if(near!=null&&screen!=null){
+    near.Enabled=On("RightNear");screen.Enabled=On("RightScreen");
+   }
    amount.Enabled=On("Gold");
+   if(checks.ContainsKey("Explosive"))checks["Explosive"].Enabled=On("BreakBarrels");
    for(int i=0;i<2;i++){
     string key=i==0?"Scroll":"Book";
     checks[key+"All"].Enabled=On(key);
@@ -129,7 +142,9 @@ partial class Hunt {
     else if(key=="BookAll"||key=="ScrollAll")entry.Value.Checked=key=="BookAll"?o.AllBooks:o.AllScrolls;
     else entry.Value.Checked=(bool)typeof(Options).GetField(key).GetValue(o);
    }
-   amount.Value=o.Minimum;range.Value=o.Range;
+   near.Value=o.NearCount;screen.Value=o.ScreenCount;safe.Value=o.SafeDistance;radius.Value=o.PickupRadius;
+   amount.Value=o.Minimum;range.Value=o.Range;chase.Value=o.ChaseLimit;
+   frontFirst.Checked=!o.ChaseFirst;chaseFirst.Checked=o.ChaseFirst;
    for(int j=0;j<spells.Count;j++){
     lists[0].SetItemChecked(j,o.Scroll[spells[j]]);lists[1].SetItemChecked(j,o.Book[spells[j]]);
    }
@@ -138,6 +153,9 @@ partial class Hunt {
   public Options Values(){
    var o=new Options{Minimum=(int)amount.Value,Range=(int)range.Value,BookOn=On("Book"),AllBooks=On("BookAll"),ScrollOn=On("Scroll"),AllScrolls=On("ScrollAll")};
    o.GameFile=gamePath.Text;
+   o.NearCount=(int)near.Value;o.ScreenCount=(int)screen.Value;o.SafeDistance=(int)safe.Value;o.PickupRadius=(int)radius.Value;
+   o.ChaseLimit=(int)chase.Value;
+   o.ChaseFirst=chaseFirst.Checked;
    foreach(var pair in checks){
     string key=pair.Key;
     if(key.StartsWith("Potion"))o.Potion[int.Parse(key.Substring(6))]=On(key);
@@ -194,6 +212,7 @@ partial class Hunt {
    }catch(Exception ex){MessageBox.Show(ex.Message,"설정을 저장할 수 없습니다");return false;}
   }
   public Dashboard(){
+   loading=true;
    SuspendLayout();
    AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
    Text="벨제붑 자동사냥";Font=Face(14);BackColor=fog;ForeColor=ink;ClientSize=new Size(758,602);
@@ -209,17 +228,17 @@ partial class Hunt {
    Rule(p,105);Title(p,"장비 등급",118);
    string[] grades={"Normal","Magic","Rare","Unique","SetGear","Crafted"};
    string[] captions={"일반","매직","레어","유니크","세트","제작"};
-   for(int i=0;i<6;i++)Box(p,grades[i],captions[i],26+(i%3)*221,158+(i/3)*44);
+   for(int i=0;i<grades.Length;i++)Box(p,grades[i],captions[i],26+(i%3)*221,158+(i/3)*44);
    Rule(p,253);
    TextAt(p,"처리 순서",24,269,100,26,14,true,green);
-   TextAt(p,"몬스터   →   상자와 책장   →   선택한 아이템",132,269,545,26,15,true);
-   TextAt(p,"같은 종류에서는 가까운 대상부터 선택하고, 이동하는 동안 대상을 유지합니다.",24,298,670,30,14,false,muted);
+   TextAt(p,"위협이 가까우면 전투 우선 · 안전하면 주변 수집",132,269,545,26,15,true);
+   TextAt(p,"수집 거리와 오른쪽 스킬 사용 조건은 [상황 설정]에서 변경하세요.",24,298,670,30,14,false,muted);
    p=Page("포션");Title(p,"일반 포션",20);
    for(int k=0;k<3;k++)Box(p,"Potion"+k,PotionNames[k],26+220*k,66);
    Rule(p,119);Title(p,"회복량이 큰 포션",139);
    for(int k=4;k<=6;k++)Box(p,"Potion"+k,PotionNames[k],26+220*(k-4),184);
    Rule(p,244);TextAt(p,"선택한 포션을 줍습니다. 자동으로 마시지는 않습니다.",24,263,668,46,14,false,muted);
-   p=Page("스크롤 · 마법책");
+   p=Page("스크롤·책");
    spells.Add(11);
    for(int k=0;k<Spells.Length;k++)if(k!=11&&Spells[k]!="")spells.Add(k);
    SpellsPanel(p,0,"스크롤","Scroll");SpellsPanel(p,1,"마법책","Book");
@@ -232,9 +251,11 @@ partial class Hunt {
    Box(p,"Sound","시작 · 정지 차임음",466,174,200);
    TextAt(p,"공격 거리",26,220,115,32,14,true);range=Number(p,147,222,12);
    TextAt(p,"칸    근접 공격은 1칸, 원거리 공격은 사거리에 맞추세요.",266,216,440,40,13,false,muted);
-   Rule(p,270);
-   TextAt(p,"싱글플레이 전용입니다. 대기열 복구 시 활성 게임 창에만 클릭 메시지를 보냅니다.",24,282,672,26,13,false,muted);
-   TextAt(p,"게임 창을 벗어나면 정지합니다. 잠긴 문과 계단은 건너뜁니다.",24,306,672,26,13,false,muted);
+   Rule(p,261);
+   TextAt(p,"공격 슬롯",26,269,115,30,14,true);
+   Box(p,"LeftSkill","왼쪽 스킬",147,269,155);
+   Box(p,"RightSkill","오른쪽 스킬",326,269,165);
+   TextAt(p,"두 슬롯을 켜면 조건을 만족할 때 번갈아 사용합니다. 모두 끄면 기본 공격을 합니다.",24,304,674,28,13,false,muted);
    p=Page("게임 위치");Title(p,"디아블로 1 벨제붑 실행 파일",20);
    gamePath=Add(p,new TextBox{ReadOnly=true,BackColor=fog,ForeColor=ink,Font=Face(15),Text=prefs.GameFile,BorderStyle=BorderStyle.FixedSingle},24,66,532,35);
    Btn(p,"찾아보기",570,59,120,38,fog,green,Browse);
@@ -245,6 +266,31 @@ partial class Hunt {
    TextAt(p,"다른 PC에서는 그곳에 설치한 게임을 선택하세요. 게임 파일은 포함되지 않습니다.",24,237,660,32,14,false,muted);
    launch=Btn(p,"게임 실행",24,284,135,40,green,Color.White,LaunchGame);
    GameInfo();
+   p=Page("전투 전략");Title(p,"공격 우선순위",8);
+   frontFirst=Add(p,new RadioButton{Text="바로 앞 몬스터 우선",Font=Face(14,true)},26,40,250,30);
+   chaseFirst=Add(p,new RadioButton{Text="추격 우선",Font=Face(14,true)},354,40,250,30);
+   chaseFirst.CheckedChanged+=(s,e)=>Changed();
+   TextAt(p,"추격 우선은 다른 몬스터가 다가와도 현재 목표를 유지합니다. 계단은 자동으로 이용하지 않습니다.",24,72,675,26,13,false,muted);
+   Rule(p,105);
+   TextAt(p,"최대 추격 거리",26,116,125,32,14,true);chase=Number(p,156,117,30);
+   TextAt(p,"칸    거리를 좁히지 못하면 6초 동안 다른 목표를 찾습니다.",274,113,421,40,13,false,muted);
+   TextAt(p,"몬스터가 몰려도 자동으로 물러나지 않습니다.",26,159,660,30,14,false,muted);
+   Rule(p,202);Title(p,"길을 막는 배럴",212);
+   Box(p,"BreakBarrels","우회로가 없을 때만 파괴",26,248,291);
+   Box(p,"Explosive","폭발 배럴도 포함",354,248,280);
+   TextAt(p,"폭발 배럴은 주변에 피해를 줄 수 있습니다. 기본 설정에서는 건너뜁니다.",24,290,670,28,13,false,muted);
+   p=Page("상황 설정");Title(p,"주변 수집 우선",8);
+   TextAt(p,"가장 가까운 적이",24,43,135,30,14,true);safe=Number(p,164,43,30);safe.Minimum=2;
+   TextAt(p,"칸 밖이면",282,43,90,30);radius=Number(p,382,43,8);
+   TextAt(p,"칸 이내의 상자와 아이템 먼저",500,43,210,30,13);
+   TextAt(p,"생명력 구슬 감소가 감지되면 3초간 전투를 우선합니다.",24,83,670,30,13,false,muted);
+   Rule(p,120);Title(p,"오른쪽 스킬 사용 조건",130);
+   Box(p,"RightNear","바로 옆 몬스터",26,169,176);near=Number(p,211,169,8);
+   TextAt(p,"마리 이상",331,169,350,30);
+   Box(p,"RightScreen","화면 안의 몬스터",26,213,176);screen=Number(p,211,213,100);
+   TextAt(p,"마리 이상",331,213,350,30);
+   TextAt(p,"[사냥 · 탐색]에서 오른쪽 스킬을 켜세요. 체크한 조건 중 하나만 맞아도 사용합니다.",24,260,676,30,13,false,muted);
+   TextAt(p,"조건을 모두 해제하면 제한 없이 사용합니다. 조건 미달 시 왼쪽 또는 기본 공격을 합니다.",24,290,676,30,13,false,muted);
    TextAt(this,"게임에서  X  시작 / 정지       Esc  정지       End  앱 종료",24,498,690,36,14,true);
    saveStatus=TextAt(this,"적용한 설정은 다음 실행에도 유지됩니다.",24,540,410,40,13,false,muted);
    Btn(this,"기본값 복원",453,539,122,42,Color.White,ink,()=>{Fill(new Options());Changed();});
@@ -266,14 +312,17 @@ partial class Hunt {
   }
  }
  static void SettingsTest(){
-  var o=new Options{Minimum=250,Door=false,AllBooks=false,Range=7,GameFile=@"D:\게임 폴더\Belzebub.exe"};
+  var o=new Options{Minimum=250,Door=false,AllBooks=false,Range=7,LeftSkill=false,RightSkill=true,GameFile=@"D:\게임 폴더\Belzebub.exe"};
   o.Potion[1]=true;o.Book[10]=true;o.Book[11]=false;o.Chest[1]=false;
+  o.RightNear=true;o.NearCount=4;o.ChaseLimit=9;o.Explosive=true;o.ChaseFirst=true;
   using(var stream=new MemoryStream()){
    new XmlSerializer(typeof(Options)).Serialize(stream,o);stream.Position=0;
    prefs=Options.Parse(stream);
    Valid(prefs.GameFile==o.GameFile&&SameInstall(@"d:\게임 폴더\Belzebub-ChainFix.exe",prefs.GameFile));
    Valid(!SameInstall(@"D:\다른 폴더\Belzebub.exe",prefs.GameFile)&&!SameInstall(o.GameFile,""));
    Valid(prefs.Range==7&&Loot(0x636a70,25,249)==null&&Loot(0x636a70,25,250)!=null);
+   Valid(!prefs.LeftSkill&&prefs.RightSkill&&prefs.ChaseFirst);
+   Valid(prefs.RightNear&&prefs.NearCount==4&&prefs.ChaseLimit==9&&prefs.Explosive&&Openable(0x643e20,5,0)=="배럴");
    Valid(Loot(0x636f00,1,0)!=null&&Loot(0x636710,34,10)!=null&&Loot(0x636710,34,11)==null);
    Valid(Openable(0x644540,34,1)==null&&Openable(0x644348,19,0)==null);
   }
@@ -290,14 +339,18 @@ partial class Hunt {
  static void Preview(){
   using(var form=new Dashboard()){
    form.Show();Application.DoEvents();
-   for(int i=0;i<5;i++){
+   for(int i=0;i<7;i++){
     form.ShowTab(i);Application.DoEvents();
     using(var bmp=new Bitmap(form.Width,form.Height)){
      form.DrawToBitmap(bmp,new Rectangle(0,0,bmp.Width,bmp.Height));bmp.Save("preview"+i+".png");
     }
    }
-   form.Fill(new Options{Minimum=376,Door=false,Sound=false});
+   Valid(!form.Values().ChaseFirst);
+   form.Fill(new Options{Minimum=376,Door=false,Sound=false,LeftSkill=false,RightSkill=true,RightScreen=true,ScreenCount=9,ChaseLimit=12,BreakBarrels=false,ChaseFirst=true});
+   Valid(form.Values().ChaseFirst);
+   Valid(form.Values().RightScreen&&form.Values().ScreenCount==9&&form.Values().ChaseLimit==12&&!form.Values().BreakBarrels);
    Valid(form.Values().Minimum==376&&!form.Values().Door&&!form.Values().Sound);
+   Valid(!form.Values().LeftSkill&&form.Values().RightSkill);
   }
  }
 }

@@ -12,7 +12,7 @@
     <PublishTrimmed>false</PublishTrimmed>
     <DebugType>none</DebugType>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <Version>2.0.1</Version>
+    <Version>2.4.3</Version>
     <Product>벨제붑 자동사냥</Product>
   </PropertyGroup>
   <ItemGroup>

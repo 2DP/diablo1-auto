@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoHunt · 디아블로 1 HD 벨제붑 자동사냥</title>
+<meta name="description" content="벨제붑 1.045 싱글플레이 자동사냥 도우미의 Windows x64 다운로드, 아이템 필터와 단축키 안내">
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:0 6%;max-width:1340px;background:radial-gradient(ellipse at 80% 15%,#332619,transparent 45%),#111214;color:#c7c4be;font:16px/1.8 'Malgun Gothic',sans-serif;word-break:keep-all}
+a{color:#efbf78;text-underline-offset:5px}a:hover{color:white}
+nav,footer,.keys{display:flex;align-items:center;gap:24px;flex-wrap:wrap;padding:22px 0;border-bottom:1px solid #554737}
+nav strong,footer span{margin-right:auto}nav strong,small{font:bold 13px monospace;letter-spacing:.14em;color:#efbf78}
+nav a,footer a{text-decoration:none}
+header,article{display:grid;grid-template-columns:1fr 1.15fr;gap:6%;align-items:center;padding:72px 0}
+img{width:100%;display:block;border-radius:6px;box-shadow:0 26px 60px #0008}
+h1,h2,h3,b,strong{color:#fff3dd}h1{font:normal clamp(58px,7vw,100px)/1 Georgia,serif;letter-spacing:-.05em;margin:18px 0}
+h2{font-size:29px;line-height:1.4;margin:12px 0 24px}h3{font-size:19px;margin:0 0 6px}
+p{margin:8px 0 20px}.download{display:inline-block;background:#efbf78;color:#211708;text-decoration:none;font-weight:bold;padding:13px 23px;border-radius:5px;margin:8px 0}.download:hover{background:#ffdc9f;color:black}
+.note,footer{font-size:14px;color:#bdb6aa}.keys{border-top:1px solid #554737;justify-content:space-evenly}
+kbd{background:#272420;border:1px solid #776146;border-bottom-width:3px;padding:6px 12px;color:#ffe0a9;border-radius:5px;margin-right:8px}
+ol{padding-left:24px}li{padding:5px 0 12px 8px}li::marker{color:#efbf78;font-weight:bold}
+aside{border-left:3px solid #d09549;padding:20px 24px;background:#211f1c;margin-bottom:40px}footer{border-top:1px solid #554737;border-bottom:none}
+@media(max-width:820px){header,article{grid-template-columns:1fr;gap:32px;padding:40px 0}nav,.keys{gap:14px;font-size:14px}.keys{justify-content:flex-start}kbd{margin-right:3px;padding:4px 7px}h2{font-size:24px}}
+</style>
+<nav><strong>◆ AUTOHUNT</strong><a href="#start">시작하기</a><a href="https://github.com/2DP/diablo1-auto">GitHub ↗</a></nav>
+<main>
+<header><div>
+<small>DIABLO 1 HD &nbsp; / &nbsp; BELZEBUB 1.045</small>
+<h1>AutoHunt</h1>
+<h2>벨제붑 싱글플레이 자동사냥</h2>
+<p>마우스 포인터는 그대로 두고 가까운 몬스터부터 사냥합니다. 던전을 탐색하며 상자를 열고, 설정한 아이템만 줍습니다.</p>
+<a class="download" href="https://github.com/2DP/diablo1-auto/releases/latest/download/AutoHunt.exe">↓ &nbsp; AutoHunt.exe 다운로드</a>
+<p class="note">Windows 10·11 x64 &nbsp; · &nbsp; .NET 포함 &nbsp; · &nbsp; 설치 불필요</p>
+<a href="https://github.com/2DP/diablo1-auto/releases/latest">릴리스 정보와 파일 해시 보기 ↗</a>
+</div><a href="dashboard.png"><img src="dashboard.png" alt="자동사냥 설정 창에서 50골드 이상과 레어, 유니크 장비를 선택한 모습"></a></header>
+<div class="keys"><span><kbd>X</kbd> 시작 / 정지</span><span><kbd>Esc</kbd> 정지</span><span><kbd>End</kbd> 도우미 종료</span></div>
+<article id="start">
+<section><small>01 &nbsp; SETUP</small><h2>처음 실행할 때</h2>
+<ol><li><b>실행 파일 받기</b><br>위 버튼을 누르거나 <a href="https://github.com/2DP/diablo1-auto/releases/latest">GitHub Releases</a>의 Assets에서 AutoHunt.exe를 받으세요. 게임은 별도로 준비하고 세이브를 백업하세요.</li>
+<li><b>게임 위치 저장하기</b><br>바탕화면 등 원하는 곳에서 도우미를 실행하세요. 게임 위치 → 찾아보기에서 Belzebub.exe 또는 Belzebub-ChainFix.exe를 선택하고 저장 및 적용을 누르세요.</li>
+<li><b>던전에서 X 누르기</b><br>게임 실행을 누른 뒤 던전에서 메뉴와 인벤토리를 닫으세요. 창을 전환하거나 층이 바뀌면 자동으로 멈춥니다.</li></ol></section>
+<section><small>02 &nbsp; SETTINGS</small><h2>사냥 순서와 수집 기준</h2>
+<h3>몬스터 → 상자와 책장 → 아이템</h3>
+<p>같은 종류에서는 가까운 대상부터 선택합니다. 이동 중 더 가까운 대상이 나타나도 목표를 유지하며, 접근할 수 없거나 반복해서 실패하면 바꿉니다.</p>
+<h3>기본 수집 목록</h3>
+<p>50골드 이상, 레어·유니크 장비, 풀 힐링·활력·풀 활력 포션, 모든 마법책과 타운포탈 스크롤을 줍습니다. 각 탭에서 기준을 바꿀 수 있습니다.</p>
+<h3>사냥과 탐색</h3>
+<p>미방문 구역을 찾아 벽을 돌아갑니다. 문·상자·책장 열기, 공격 거리와 알림음을 조절할 수 있습니다.</p></section>
+</article>
+<aside><b>사용 전 확인하세요</b><br>지원하는 실행 파일의 해시가 일치해야 합니다. 이 비공식 도구는 실행 중인 게임 메모리를 읽고 행동 대기열에 명령을 기록합니다. 오작동할 수 있으므로 오프라인 싱글플레이에서만 사용하고 첫 동작을 지켜보세요. 자동 회복과 함정 해제는 지원하지 않습니다.</aside>
+</main>
+<footer><span>2DP &nbsp; / &nbsp; diablo1-auto</span><a href="https://github.com/2DP/diablo1-auto/blob/main/AutoHunt.txt">상세 설명서</a><a href="https://github.com/2DP/diablo1-auto/issues">문제 신고 ↗</a></footer>
+</html>

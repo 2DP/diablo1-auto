@@ -233,7 +233,7 @@ partial class Hunt {
    TextAt(p,"공격 거리",26,220,115,32,14,true);range=Number(p,147,222,12);
    TextAt(p,"칸    근접 공격은 1칸, 원거리 공격은 사거리에 맞추세요.",266,216,440,40,13,false,muted);
    Rule(p,270);
-   TextAt(p,"싱글플레이 전용입니다. 게임이 할당한 빈 행동 대기열에 명령을 한 번에 하나씩 넣습니다.",24,282,672,26,13,false,muted);
+   TextAt(p,"싱글플레이 전용입니다. 대기열 복구 시 활성 게임 창에만 클릭 메시지를 보냅니다.",24,282,672,26,13,false,muted);
    TextAt(p,"게임 창을 벗어나면 정지합니다. 잠긴 문과 계단은 건너뜁니다.",24,306,672,26,13,false,muted);
    p=Page("게임 위치");Title(p,"디아블로 1 벨제붑 실행 파일",20);
    gamePath=Add(p,new TextBox{ReadOnly=true,BackColor=fog,ForeColor=ink,Font=Face(15),Text=prefs.GameFile,BorderStyle=BorderStyle.FixedSingle},24,66,532,35);

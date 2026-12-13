@@ -76,6 +76,7 @@ partial class Hunt {
   bool changed=active!=on;
   ResetRoute();
   active=on;last=attempts=miss=fail=0;skip.Clear();opening=null;
+  idleSince=busySince=retryAfter=0;recoveries=0;
   Array.Clear(locked,0,locked.Length);routeOwner=0;
   string s=(on?"ON  ":"OFF  ")+reason;
   note=reason;
@@ -393,6 +394,11 @@ partial class Hunt {
    .ThenBy(t=>t.id).ToList();
  }
  static Target SelectTarget(List<Target> candidates,ref Routes plan){
+  // Discard a dead/vanished monster before resuming a suspended route.
+  if(locked[0]!=null&&!candidates.Any(c=>c.Same(locked[0]))){
+   locked[0]=null;
+   ResetLeg();
+  }
   foreach(var t in candidates){
    if(t.detour){
     if(!prefs.Detour&&!Line(tx,ty,t.x,t.y,Clear))continue;
@@ -455,6 +461,43 @@ partial class Hunt {
   }
   return false;
  }
+ static bool Released(byte[] header){
+  return I(header,0)==0&&I(header,4)==0&&I(header,8)==0&&I(header,12)==0;
+ }
+ static bool Busy(){
+  // A dequeued action can still be playing its movement/attack animation.
+  return R(player+0x1a4)!=0||Read(player+0x1e8,1)[0]!=0;
+ }
+ [StructLayout(LayoutKind.Sequential)]
+ struct ClientRect {public int Left,Top,Right,Bottom;}
+ [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd,out ClientRect rect);
+ [DllImport("user32.dll",ExactSpelling=true)] static extern bool PostMessageW(IntPtr hwnd,uint msg,IntPtr keys,IntPtr pos);
+ static int ClientPoint(Target t,int width,int height){
+  if(width<1||height<1||width>32767||height>32767||w<640||h<400)return -1;
+  if(t.sx<10||t.sx>=w-10||t.sy<14||t.sy>=h-95)return -1;
+  return (int)((long)t.sx*width/w)|((int)((long)t.sy*height/h)<<16);
+ }
+ static int recoveries,recoveryPosition;
+ static bool RecoverQueue(Target current){
+  // The game destroys the deque on a cancelled walk. Let its own input
+  // handler recreate it. Never reuse a released slot or move the OS pointer.
+  if(diagnostic||!GetClientRect(window,out var rect))return false;
+  int point=ClientPoint(current,rect.Right,rect.Bottom);
+  if(point<0||!Running()||!Free()||Busy()||R(player+36)!=level||
+     R(player+0x158)!=(tx|(ty<<16))||!Released(Read(player+0x198,16)))return false;
+  int here=tx*mh+ty;
+  if(recoveryPosition!=here){recoveries=0;recoveryPosition=here;}
+  if(recoveries>=3){
+   note="대기열 복구 대기 중 · 게임에서 한 칸 이동하면 자동으로 재개합니다.";
+   retryAfter=Now+500;
+   return false;
+  }
+  var pos=new IntPtr(point);
+  if(!PostMessageW(window,0x201,new IntPtr(1),pos))return false;
+  if(!PostMessageW(window,0x202,IntPtr.Zero,pos))throw new Exception("게임 창 입력을 완료하지 못했습니다.");
+  recoveries++;retryAfter=Now+450;
+  return true;
+ }
  static bool QueueAction(Target t){
   if(!Running()||!Free())return false;
   Refresh();
@@ -468,9 +511,10 @@ partial class Hunt {
   }
   var record=ActionData(t,detail,flags);
   int slot,index,table;
-  if(!IdleSlot(out slot,out index,out table))return false;
+  if(!IdleSlot(out slot,out index,out table))
+   return Released(Read(player+0x198,16))&&RecoverQueue(current);
   var publish=new byte[8];Buffer.BlockCopy(BitConverter.GetBytes(index),0,publish,0,4);publish[4]=1;
-  if(!Running()||!Free()||R(player+0x158)!=(tx|(ty<<16))||R(player+36)!=level)return false;
+  if(!Running()||!Free()||Busy()||R(player+0x158)!=(tx|(ty<<16))||R(player+36)!=level)return false;
   var h1=Read(player+0x198,16);
   if(!IsVacant(h1)||I(h1,0)!=table||R(table+index*4)!=slot)return false;
   Put(slot,record);
@@ -479,12 +523,31 @@ partial class Hunt {
   Put(player+0x1a0,publish);
   return true;
  }
- static long idleSince;
+ static long idleSince,busySince,retryAfter;
+ static void ResetLeg(){
+  routeOwner=0;destination=waypoint=progressAt=-1;restUntil=0;stalls=0;
+ }
+ static void CheckDoor(){
+  if(opening==null||opening.name!="문"||gates.Any(g=>g.Same(opening)))return;
+  avoid.Remove(opening.x*mh+opening.y);
+  locked[3]=null;opening=null;last=attempts=0;
+  ResetLeg();
+ }
  static void Tick(){
-  if(!Free())return;
+  if(!Free()||Now<retryAfter)return;
   Refresh();
-  if(R(player+0x1a4)!=0){Thread.Sleep(25);return;}
+  if(Busy()){
+   recoveries=0;
+   if(busySince==0)busySince=Now;
+   if(Now-busySince>2500)note="게임에서 이전 행동이 끝나기를 기다리는 중";
+   Thread.Sleep(25);return;
+  }
+  busySince=0;
+  if(recoveries>0&&!Released(Read(player+0x198,16)))recoveries=0;
   var candidates=Scan();
+  CheckDoor();
+  if(waypoint>=0&&candidates.Any(c=>c.type==7&&c.x*mh+c.y==waypoint))
+   ResetLeg();
   Routes plan=null;
   Target t=SelectTarget(candidates,ref plan);
   if(opening!=null){
@@ -505,7 +568,7 @@ partial class Hunt {
   }
   else t=Navigate(t,plan);
   if(stalls>=8){Status(false,"이동이 반복해서 막혀 정지했습니다.");return;}
-  if(t==null){Thread.Sleep(45);return;}
+  if(t==null){idleSince=0;Thread.Sleep(45);return;}
   if(last!=t.id){last=t.id;miss=attempts=0;}
   if(QueueAction(t)){
    idleSince=0;note=t.name+"   ·   "+t.x+", "+t.y;
@@ -522,11 +585,11 @@ partial class Hunt {
    else if(attempts>=(t.type==7?35:4)){skip[t.id]=Now+4000;last=0;}
    long until=Now+(t.type==7?135:420);
    while(Now<until&&Running())Thread.Sleep(12);
-  }else if(active){
+  }else if(active&&!Busy()){
    int slot,index,table;
    if(!IdleSlot(out slot,out index,out table)){
     if(idleSince==0)idleSince=Now;
-    if(Now-idleSince>3500)Status(false,"대기열을 확인하지 못했습니다. 한 칸 이동 후 X를 눌러 주세요.");
+    if(Now-idleSince>3500)note="행동 대기열 확인 중 · 직접 한 칸 이동하면 다시 시도합니다.";
     Thread.Sleep(40);return;
    }
    if(++miss>=4){
@@ -536,6 +599,34 @@ partial class Hunt {
    }
    if(++fail>=32)Status(false,"행동을 전달할 수 없어 정지했습니다.");
   }
+ }
+ static void ResumeTests(){
+  var dead=new Target{type=7,id=91,x=2,y=3};
+  var next=new Target{type=7,id=92,x=4,y=3};
+  var chest=new Target{type=4,id=93,x=2,y=2,name="상자"};
+  Routes plan=null;
+  locked[0]=dead;locked[1]=chest;waypoint=destination=37;routeOwner=dead.id;
+  Valid(SelectTarget(Rank(new[]{chest,next},2,3),ref plan)==next);
+  Valid(waypoint==-1&&destination==-1&&locked[1]==chest);
+  Valid(SelectTarget(new List<Target>{chest},ref plan)==chest&&locked[0]==null);
+  int oldHeight=mh;mh=10;
+  var door=new Target{type=4,id=94,x=3,y=3,name="문"};
+  gates.Add(door);opening=locked[3]=door;avoid[33]=Now+9000;
+  routeOwner=next.id;waypoint=33;destination=43;restUntil=Now+1000;
+  CheckDoor();Valid(opening==door&&waypoint==33);
+  gates.Clear();CheckDoor();
+  Valid(opening==null&&locked[3]==null&&waypoint==-1&&destination==-1&&restUntil==0&&!avoid.ContainsKey(33));
+  Valid(SelectTarget(Rank(new[]{chest,next},3,3),ref plan)==next);
+  mh=oldHeight;Array.Clear(locked);
+  var header=new byte[16];Valid(Released(header)&&!IsVacant(header));
+  foreach(int field in new[]{0,4,8,12}){
+   header[field]=1;Valid(!Released(header));header[field]=0;
+  }
+  int oldW=w,oldH=h;w=1440;h=900;next.sx=688;next.sy=418;
+  Valid(ClientPoint(next,720,450)==(344|(209<<16)));
+  next.sy=899;Valid(ClientPoint(next,720,450)==-1);
+  w=oldW;h=oldH;
+  Console.WriteLine("Post-kill selection, open door, released queue and client coordinates passed.");
  }
  static void Test(){
   var rise=Chime(true);var fall=Chime(false);
@@ -549,6 +640,7 @@ partial class Hunt {
   }
   Console.WriteLine("X toggle and two chime WAVs passed.");
   RouteTests();
+  ResumeTests();
   var mixed=new[]{new Target{id=1,type=5,x=11,y=10,name="레어"},
    new Target{id=2,type=7,x=13,y=13},new Target{id=3,type=7,x=13,y=10},
    new Target{id=4,type=7,x=14,y=10},new Target{id=5,type=5,x=10,y=10,name="골드"},

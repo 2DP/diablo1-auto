@@ -12,6 +12,8 @@ public class Options {
  public bool Gold=true,Rare=true,Unique=true,Magic,Normal,SetGear,Crafted;
  public int Minimum=50,Range=1;
  public bool LeftSkill=true,RightSkill;
+ public bool AutoHeal,AutoRefill;
+ public int HealBelow=75;
  public bool ChaseFirst;
  public bool BreakBarrels=true,Explosive;
  public int ChaseLimit=6,SafeDistance=10,PickupRadius=3,NearCount=3,ScreenCount=6;
@@ -27,6 +29,7 @@ public class Options {
   var o=(Options)new XmlSerializer(typeof(Options)).Deserialize(input);
   if(o.Minimum<1||o.Minimum>999999||o.Range<1||o.Range>12||o.Chest.Length!=3||o.Potion.Length!=7||o.Book.Length!=64||o.Scroll.Length!=64)throw new InvalidDataException();
   if(o.ChaseLimit<1||o.ChaseLimit>30)o.ChaseLimit=6;
+  o.HealBelow=Math.Clamp(o.HealBelow,1,99999);
   o.SafeDistance=Math.Clamp(o.SafeDistance,2,30);o.PickupRadius=Math.Clamp(o.PickupRadius,1,8);
   o.NearCount=Math.Clamp(o.NearCount,1,8);o.ScreenCount=Math.Clamp(o.ScreenCount,1,100);
   return o;
@@ -58,7 +61,7 @@ partial class Hunt {
   readonly List<Button> tabs=new List<Button>();
   readonly List<Panel> pages=new List<Panel>();
   readonly List<CheckedListBox> lists=new List<CheckedListBox>();
-  NumericUpDown amount,range,chase,safe,radius,near,screen;
+  NumericUpDown amount,range,chase,safe,radius,near,screen,hpLimit;
   RadioButton frontFirst,chaseFirst;
   Label status,activity,saveStatus;
   Button save;
@@ -124,6 +127,7 @@ partial class Hunt {
     near.Enabled=On("RightNear");screen.Enabled=On("RightScreen");
    }
    amount.Enabled=On("Gold");
+   hpLimit.Enabled=On("AutoHeal");
    if(checks.ContainsKey("Explosive"))checks["Explosive"].Enabled=On("BreakBarrels");
    for(int i=0;i<2;i++){
     string key=i==0?"Scroll":"Book";
@@ -144,6 +148,7 @@ partial class Hunt {
    }
    near.Value=o.NearCount;screen.Value=o.ScreenCount;safe.Value=o.SafeDistance;radius.Value=o.PickupRadius;
    amount.Value=o.Minimum;range.Value=o.Range;chase.Value=o.ChaseLimit;
+   hpLimit.Value=o.HealBelow;
    frontFirst.Checked=!o.ChaseFirst;chaseFirst.Checked=o.ChaseFirst;
    for(int j=0;j<spells.Count;j++){
     lists[0].SetItemChecked(j,o.Scroll[spells[j]]);lists[1].SetItemChecked(j,o.Book[spells[j]]);
@@ -155,6 +160,7 @@ partial class Hunt {
    o.GameFile=gamePath.Text;
    o.NearCount=(int)near.Value;o.ScreenCount=(int)screen.Value;o.SafeDistance=(int)safe.Value;o.PickupRadius=(int)radius.Value;
    o.ChaseLimit=(int)chase.Value;
+   o.HealBelow=(int)hpLimit.Value;
    o.ChaseFirst=chaseFirst.Checked;
    foreach(var pair in checks){
     string key=pair.Key;
@@ -233,11 +239,16 @@ partial class Hunt {
    TextAt(p,"처리 순서",24,269,100,26,14,true,green);
    TextAt(p,"위협이 가까우면 전투 우선 · 안전하면 주변 수집",132,269,545,26,15,true);
    TextAt(p,"수집 거리와 오른쪽 스킬 사용 조건은 [상황 설정]에서 변경하세요.",24,298,670,30,14,false,muted);
-   p=Page("포션");Title(p,"일반 포션",20);
-   for(int k=0;k<3;k++)Box(p,"Potion"+k,PotionNames[k],26+220*k,66);
-   Rule(p,119);Title(p,"회복량이 큰 포션",139);
-   for(int k=4;k<=6;k++)Box(p,"Potion"+k,PotionNames[k],26+220*(k-4),184);
-   Rule(p,244);TextAt(p,"선택한 포션을 줍습니다. 자동으로 마시지는 않습니다.",24,263,668,46,14,false,muted);
+   p=Page("포션");Title(p,"바닥에서 주울 포션",10);
+   for(int k=0;k<3;k++)Box(p,"Potion"+k,PotionNames[k],26+220*k,47);
+   for(int k=4;k<=6;k++)Box(p,"Potion"+k,PotionNames[k],26+220*(k-4),84);
+   Rule(p,125);Title(p,"자동사냥 중 회복",136);
+   Box(p,"AutoHeal","자동 사용",26,178);
+   TextAt(p,"HP",202,176,38,32,15,true);hpLimit=Number(p,244,178,99999);
+   TextAt(p,"미만일 때 벨트 포션 사용",366,176,310,32,15,false);
+   Box(p,"AutoRefill","벨트 회복 포션이 1/3 이하일 때 빈칸 한 번에 채우기",26,218,660);
+   TextAt(p,"사용 · 보충 순서    풀 힐링 → 힐링 → 활력 → 풀 활력",24,264,668,28,14,true,green);
+   TextAt(p,"줍기 설정과 별개로 작동합니다. 보충할 때 인벤토리가 잠시 열립니다.",24,295,668,29,14,false,muted);
    p=Page("스크롤·책");
    spells.Add(11);
    for(int k=0;k<Spells.Length;k++)if(k!=11&&Spells[k]!="")spells.Add(k);
@@ -283,7 +294,7 @@ partial class Hunt {
    TextAt(p,"가장 가까운 적이",24,43,135,30,14,true);safe=Number(p,164,43,30);safe.Minimum=2;
    TextAt(p,"칸 밖이면",282,43,90,30);radius=Number(p,382,43,8);
    TextAt(p,"칸 이내의 상자와 아이템 먼저",500,43,210,30,13);
-   TextAt(p,"생명력 구슬 감소가 감지되면 3초간 전투를 우선합니다.",24,83,670,30,13,false,muted);
+   TextAt(p,"벽과 장애물을 우회하는 거리로 계산합니다. 피해 감지 시 3초간 전투를 우선합니다.",24,83,670,30,13,false,muted);
    Rule(p,120);Title(p,"오른쪽 스킬 사용 조건",130);
    Box(p,"RightNear","바로 옆 몬스터",26,169,176);near=Number(p,211,169,8);
    TextAt(p,"마리 이상",331,169,350,30);
@@ -313,11 +324,13 @@ partial class Hunt {
  }
  static void SettingsTest(){
   var o=new Options{Minimum=250,Door=false,AllBooks=false,Range=7,LeftSkill=false,RightSkill=true,GameFile=@"D:\게임 폴더\Belzebub.exe"};
+  o.AutoHeal=o.AutoRefill=true;o.HealBelow=103;
   o.Potion[1]=true;o.Book[10]=true;o.Book[11]=false;o.Chest[1]=false;
   o.RightNear=true;o.NearCount=4;o.ChaseLimit=9;o.Explosive=true;o.ChaseFirst=true;
   using(var stream=new MemoryStream()){
    new XmlSerializer(typeof(Options)).Serialize(stream,o);stream.Position=0;
    prefs=Options.Parse(stream);
+   Valid(prefs.AutoHeal&&prefs.AutoRefill&&prefs.HealBelow==103);
    Valid(prefs.GameFile==o.GameFile&&SameInstall(@"d:\게임 폴더\Belzebub-ChainFix.exe",prefs.GameFile));
    Valid(!SameInstall(@"D:\다른 폴더\Belzebub.exe",prefs.GameFile)&&!SameInstall(o.GameFile,""));
    Valid(prefs.Range==7&&Loot(0x636a70,25,249)==null&&Loot(0x636a70,25,250)!=null);
@@ -348,9 +361,12 @@ partial class Hunt {
    Valid(!form.Values().ChaseFirst);
    form.Fill(new Options{Minimum=376,Door=false,Sound=false,LeftSkill=false,RightSkill=true,RightScreen=true,ScreenCount=9,ChaseLimit=12,BreakBarrels=false,ChaseFirst=true});
    Valid(form.Values().ChaseFirst);
+   Valid(!form.Values().AutoHeal&&!form.Values().AutoRefill&&form.Values().HealBelow==75);
    Valid(form.Values().RightScreen&&form.Values().ScreenCount==9&&form.Values().ChaseLimit==12&&!form.Values().BreakBarrels);
    Valid(form.Values().Minimum==376&&!form.Values().Door&&!form.Values().Sound);
    Valid(!form.Values().LeftSkill&&form.Values().RightSkill);
+   form.Fill(new Options{AutoHeal=true,AutoRefill=true,HealBelow=90});
+   Valid(form.Values().AutoHeal&&form.Values().AutoRefill&&form.Values().HealBelow==90);
   }
  }
 }

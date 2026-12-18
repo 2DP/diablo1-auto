@@ -84,6 +84,7 @@ partial class Hunt {
   active=on;last=attempts=miss=fail=0;skip.Clear();opening=null;
   idleSince=busySince=retryAfter=manualUntil=0;recoveries=0;rightTurn=false;
   sentSkill=null;unconfirmed=0;nextInterrupt=0;
+  nextDrink=nextRefill=0;lastLow=double.PositiveInfinity;
   chase=new Pursuit();fled.Clear();dangerUntil=nextSample=0;lifeLevel=-1;
   Array.Clear(locked,0,locked.Length);routeOwner=0;
   string s=(on?"ON  ":"OFF  ")+reason;
@@ -174,6 +175,8 @@ partial class Hunt {
   if(proc!=IntPtr.Zero)CloseHandle(proc);
   pid=p.Id;delta=p.MainModule.BaseAddress.ToInt32()-0x400000;proc=OpenProcess(diagnostic?0x10:0x38,false,pid);
   if(proc==IntPtr.Zero)throw new Exception("게임과 같은 권한으로 실행하세요.");
+  hpModule=prefs.AutoHeal?p.Modules.Cast<ProcessModule>().FirstOrDefault(m=>string.Equals(m.ModuleName,"mvar.dll",StringComparison.OrdinalIgnoreCase))?.BaseAddress.ToInt32()??0:0;
+  if(prefs.AutoHeal&&hpModule==0)throw new Exception("HP를 확인할 수 없습니다.");
   scene=G(0x6bbc98);input=G(0x6bbca0);
   if(scene<=65535)throw new TravelStop();
   var state=Read(scene+0x4c,40);
@@ -289,7 +292,8 @@ partial class Hunt {
    for(int x=t.x-1;x<=t.x+1;x++)for(int y=t.y-1;y<=t.y+1;y++){
     if(!Inside(x,y))continue;
     int a=At(x,y);
-    if(a==start||(!floor[a]&&doors[a]?.name!="배럴")||prev[a]<0||!Line(x,y,t.x,t.y,FreeAt))continue;
+    if(doors[a]!=null&&x!=t.x&&y!=t.y)continue;
+    if(a==start||(x==t.x&&y==t.y)||(!floor[a]&&doors[a]==null)||prev[a]<0||!Line(x,y,t.x,t.y,FreeAt))continue;
     if(best<0||dist[a]<dist[best])best=a;
    }
    return best;
@@ -450,7 +454,9 @@ partial class Hunt {
  class Target{
   public int ptr,id,type,x,y,sx,sy;
   public bool detour,blockedNear;
-  public int approach=-1;
+  public int approach=-1,steps=-1;
+  public bool viaBarrel,viaDoor;
+  public int Distance(int px,int py)=>steps>=0?steps:Gap(px,py,x,y);
   public int Priority {get{
    if(type==7)return 0;
    if(type==4)return name=="문"?3:1;
@@ -492,75 +498,73 @@ partial class Hunt {
   if(target.detour&&!scanning)return null;
   return target;
  }
+ // All candidates in one scan share a single flood fill. The cost of
+ // breaking barrels influences path choice but never counts as extra tiles.
+ static List<Target> MeasureTargets(List<Target> raw,ref Routes plan){
+  var reachable=new List<Target>(raw.Count);
+  foreach(var t in raw){
+   t.viaBarrel=t.viaDoor=false;t.approach=-1;t.steps=-1;
+   if(t.detour){
+    plan??=Dungeon();
+    var r=plan;
+    if(t.type==5&&!r.FreeAt(t.x,t.y))continue;
+    if(!prefs.Detour&&!Line(r.U(r.start),r.V(r.start),t.x,t.y,r.FreeAt))continue;
+    int a=r.Approach(t);
+    if(a<0&&barrels.Count>0){
+     r=plan.WithBarrels();a=r.Approach(t);t.viaBarrel=true;
+    }
+    if(a<0)continue;
+    t.approach=a;
+    // Include the last tile occupied by the monster or drop.
+    t.steps=1;
+    for(int k=a;k!=r.start;k=r.prev[k]){
+     t.steps++;
+     if(r.doors[k]!=null)t.viaDoor=true;
+    }
+    if(!WithinLootRange(t.type,t.steps))continue;
+   }
+   reachable.Add(t);
+  }
+  return Rank(reachable,tx,ty);
+ }
+ static bool NearbyEnemy(List<Target> candidates)=>candidates.Any(t=>t.type==7&&t.Distance(tx,ty)<=prefs.SafeDistance);
  static int Squared(Target t,int x,int y)=>(t.x-x)*(t.x-x)+(t.y-y)*(t.y-y);
  static List<Target> Rank(IEnumerable<Target> targets,int px,int py){
   return targets.OrderBy(t=>t.Priority)
    .ThenBy(t=>t.type==7&&(t.detour||t.blockedNear)?1:0)
-   .ThenBy(t=>t.type==7?Gap(px,py,t.x,t.y):0)
+   .ThenBy(t=>t.type==7?t.Distance(px,py):0)
    .ThenBy(t=>t.type==7?Squared(t,px,py):0)
    .ThenBy(t=>t.Same(locked[t.Priority])?0:1)
+   .ThenBy(t=>t.Distance(px,py))
    .ThenBy(t=>Squared(t,px,py))
    .ThenBy(t=>t.id).ToList();
  }
- // Candidates are already ranked by attack readiness and distance. Compare
- // real walking costs only when every visible monster needs an approach.
+ // Only reachable candidates remain. Keep the selected route for movement.
  static Target ClosestMob(List<Target> candidates,ref Routes plan){
   if(candidates.Count==0||candidates[0].type!=7)return null;
-  if(prefs.ChaseFirst&&locked[0]!=null){
-   var held=candidates.Find(m=>m.Same(locked[0]));
-   if(held!=null){
-    if(!held.detour)return held;
-    if(prefs.Detour||Line(tx,ty,held.x,held.y,Clear)){
-     plan??=Dungeon();
-     held.approach=plan.Approach(held);
-     if(held.approach>=0)return held;
-    }
-   }
-  }
-  if(!prefs.ChaseFirst&&unconfirmed>=3&&Adjacent(sentSkill)){
-   var other=candidates.Find(m=>Adjacent(m)&&!m.Same(sentSkill));
-   if(other!=null)return other;
-  }
-  if(!candidates[0].detour)return candidates[0];
-  plan??=Dungeon();
-  Target best=null;long cost=long.MaxValue;
-  Routes selected=plan;
-  foreach(var m in candidates){
-   if(m.type!=7)break;
-   if(!m.detour)return m;
-   if(!prefs.Detour&&!Line(tx,ty,m.x,m.y,Clear))continue;
-   var r=plan;
-   int a=r.Approach(m);
-   if(a<0&&barrels.Count>0){r=plan.WithBarrels();a=r.Approach(m);}
-   if(a<0||r.dist[a]>=cost)continue;
-   best=m;cost=r.dist[a];m.approach=a;selected=r;
-   if(cost==1)break;
-  }
-  plan=selected;
+  Target best=candidates[0];
+  if(prefs.ChaseFirst&&locked[0]!=null)
+   best=candidates.Find(m=>m.Same(locked[0]))??best;
+  else if(!prefs.ChaseFirst&&unconfirmed>=3&&Adjacent(sentSkill))
+   best=candidates.Find(m=>Adjacent(m)&&!m.Same(sentSkill))??best;
+  if(best.viaBarrel)plan=plan.WithBarrels();
   return best;
  }
  static Target LocalPickup(List<Target> candidates,ref Routes plan,long now){
-  if(now<dangerUntil||candidates.Any(t=>t.type==7&&Gap(tx,ty,t.x,t.y)<=prefs.SafeDistance))return null;
+  if(now<dangerUntil||NearbyEnemy(candidates))return null;
   // Finish an existing chest route. Otherwise collect nearby drops before
   // leaving for a distant chest even when there are no monsters on screen.
   bool keepChest=locked[1]!=null&&candidates.Any(t=>t.Same(locked[1]));
   foreach(var t in candidates){
    if(t.Priority!=1&&t.Priority!=2)continue;
    if(keepChest&&!t.Same(locked[1]))continue;
-   if(Gap(tx,ty,t.x,t.y)>prefs.PickupRadius)continue;
-   if(!t.detour)return t;
-   if(t.type==5&&!Clear(t.x,t.y))continue;
-   if(!Line(tx,ty,t.x,t.y,Clear))continue;
-   plan??=Dungeon();
-   int a=plan.Approach(t);
-   var doors=plan.doors;
-   if(a<0||plan.dist[a]>=prefs.PickupRadius||plan.Path(a).Any(k=>doors[k]!=null))continue;
-   t.approach=a;return t;
+   if(t.Distance(tx,ty)>prefs.PickupRadius||t.viaDoor||t.viaBarrel)continue;
+   return t;
   }
   return null;
  }
  static Target SelectTarget(List<Target> candidates,ref Routes plan){
-  if(locked[2]!=null&&!WithinLootRange(5,Gap(tx,ty,locked[2].x,locked[2].y))){
+  if(locked[2]!=null&&!candidates.Any(Adjacent)&&!candidates.Any(t=>t.Same(locked[2]))){
    if(routeOwner==locked[2].id)ResetLeg();
    locked[2]=null;
   }
@@ -579,20 +583,7 @@ partial class Hunt {
   }
   foreach(var t in candidates){
    if(t.type==7)continue;
-   if(t.detour){
-    // An occupied drop cannot be picked up. Do not circle between its
-    // neighboring tiles while waiting for the occupying unit to move.
-    if(t.type==5&&!Clear(t.x,t.y))continue;
-    if(!prefs.Detour&&!Line(tx,ty,t.x,t.y,Clear))continue;
-    if(plan==null)plan=Dungeon();
-    t.approach=plan.Approach(t);
-    if(t.approach<0&&barrels.Count>0){
-     var expanded=plan.WithBarrels();
-     t.approach=expanded.Approach(t);
-     if(t.approach>=0)plan=expanded;
-    }
-    if(t.approach<0)continue;
-   }
+   if(t.viaBarrel)plan=plan.WithBarrels();
    locked[t.Priority]=t;
    return t;
   }
@@ -611,9 +602,9 @@ partial class Hunt {
     if(t!=null&&(!skip.ContainsKey(t.id)||skip[t.id]<Now))targets.Add(t);
    }
   }
-  nearMobs=targets.Count(t=>t.type==7&&Gap(tx,ty,t.x,t.y)==1);
+  nearMobs=targets.Count(Adjacent);
   screenMobs=targets.Count(t=>t.type==7);
-  return Rank(targets,tx,ty);
+  return targets;
  }
  static bool Free(){
   // Leave a manual portal click and its initial movement to the game.
@@ -757,7 +748,7 @@ partial class Hunt {
  static void InterruptWalk(){
   if(Now<nextInterrupt||!AutoWalking())return;
   nextInterrupt=Now+100;
-  var front=Scan().FirstOrDefault(Adjacent);
+  var front=Rank(Scan().Where(Adjacent),tx,ty).FirstOrDefault();
   if(front==null||!QueueAction(front,true))return;
   locked[0]=front;ResetLeg();opening=null;nextInterrupt=Now+500;
   note="인접 몬스터 공격";
@@ -859,14 +850,14 @@ partial class Hunt {
   bool moving;
   public void Begin(Target t,int x,int y){
    if(t.Same(prey))return;
-   prey=t;px=x;py=y;best=Gap(x,y,t.x,t.y);steps=0;moving=false;
+   prey=t;px=x;py=y;best=t.Distance(x,y);steps=0;moving=false;
   }
   public bool Lost(Target t,int x,int y,int limit){
    if(!t.Same(prey))return false;
-   int d=Gap(x,y,t.x,t.y);
+   int d=t.Distance(x,y);
    if(!t.detour||d<best){best=d;steps=0;moving=false;}
    else{
-    if(Gap(px,py,t.x,t.y)>Gap(px,py,prey.x,prey.y))moving=true;
+    if((t.x!=prey.x||t.y!=prey.y)&&d>=prey.Distance(px,py))moving=true;
     if(moving)steps+=Gap(px,py,x,y);
    }
    px=x;py=y;prey=t;
@@ -878,7 +869,7 @@ partial class Hunt {
  static void LimitChase(List<Target> candidates){
   foreach(var m in candidates){
    if(m.type!=7)continue;
-   if((!m.blockedNear&&Gap(tx,ty,m.x,m.y)<=2)||!m.detour)fled.Remove(m.id);
+   if((!m.blockedNear&&m.Distance(tx,ty)<=2)||!m.detour)fled.Remove(m.id);
    else if(chase.Lost(m,tx,ty,prefs.ChaseLimit)){
     fled[m.id]=Now+6000;locked[0]=null;ResetLeg();chase=new Pursuit();
    }
@@ -924,6 +915,7 @@ partial class Hunt {
   RequirePlay();
   if(!Free())return;
   SampleLife();
+  if(PotionTick())return;
   if(sentSkill!=null)ConfirmAttack(Read(player+0x1b0,24),Busy());
   Refresh();
   if(Busy()){
@@ -940,13 +932,18 @@ partial class Hunt {
    ResetLeg();retryAfter=0;chase=new Pursuit();
   }
   if(recoveries>0&&!Released(Read(player+0x198,16)))recoveries=0;
-  var candidates=Scan();
-  if(WaitingForInteraction(candidates,Now))return;
+  var raw=Scan();
+  if(WaitingForInteraction(raw,Now))return;
   CheckDoor();
+  Routes plan=null;
+  // A clear adjacent enemy preempts every route in front-first mode.
+  // Avoid rebuilding the dungeon graph on each close combat tick.
+  var candidates=!prefs.ChaseFirst&&raw.Any(Adjacent)
+   ?Rank(raw.Where(Adjacent),tx,ty):MeasureTargets(raw,ref plan);
+  if(prefs.AutoRefill&&Now>=dangerUntil&&!NearbyEnemy(candidates)&&Refill())return;
   if(Now>=dangerUntil)LimitChase(candidates);
   if(waypoint>=0&&candidates.Any(c=>c.type==7&&c.x*mh+c.y==waypoint))
    ResetLeg();
-  Routes plan=null;
   Target t=SelectTarget(candidates,ref plan);
   if(chase.Current!=null&&!chase.Current.Same(t))chase=new Pursuit();
   if(opening?.name=="배럴"){
@@ -1020,6 +1017,38 @@ partial class Hunt {
   if(sentSkill!=null&&sentSkill.Same(locked[0]))return true;
   return !candidates.Any(Adjacent);
  }
+ static void DistanceTests(){
+  int oldX=tx,oldY=ty;
+  tx=ty=3;
+  var r=new Routes(13,13);
+  for(int y=3;y<=10;y++)r.floor[r.At(3,y)]=r.floor[r.At(5,y)]=true;
+  r.floor[r.At(4,10)]=true;
+  r.Search(tx,ty);
+  Target Goal(int id,int type,int x,int y)=>new Target{id=id,type=type,x=x,y=y,detour=true};
+  var beyond=Goal(1,5,5,3);
+  var edge=Goal(2,5,5,4);
+  var close=Goal(3,5,3,6);
+  var enemy=Goal(4,7,5,3);
+  var open=Goal(5,7,3,7);
+  var drops=MeasureTargets(new List<Target>{beyond,edge,close},ref r);
+  Valid(beyond.steps==16&&edge.steps==15&&close.steps==3);
+  Valid(drops.SequenceEqual(new[]{close,edge}));
+  var remote=MeasureTargets(new List<Target>{enemy,close},ref r);
+  Valid(!NearbyEnemy(remote)&&LocalPickup(remote,ref r,100)==close);
+  var mobs=MeasureTargets(new List<Target>{enemy,open},ref r);
+  Valid(NearbyEnemy(mobs)&&ClosestMob(mobs,ref r)==open);
+  r.floor[r.At(4,10)]=false;r.Search(tx,ty);
+  Valid(MeasureTargets(new List<Target>{enemy,edge},ref r).Count==0);
+  r.doors[r.At(4,3)]=new Target{type=4,name="문"};r.Search(tx,ty);
+  var through=MeasureTargets(new List<Target>{enemy,beyond},ref r);
+  Valid(through.Count==2&&enemy.steps==2&&beyond.steps==2&&beyond.viaDoor);
+  Valid(NearbyEnemy(through)&&enemy.approach==r.At(4,3));
+  prefs.Detour=false;
+  Valid(MeasureTargets(new List<Target>{enemy,beyond},ref r).Count==0);
+  prefs.Detour=true;
+  tx=oldX;ty=oldY;
+  Console.WriteLine("Walking distance, 15/16 tile loot, danger radius, sealed walls and doors passed.");
+ }
  static void ResumeTests(){
   var dead=new Target{type=7,id=91,x=2,y=3};
   var next=new Target{type=7,id=92,x=4,y=3};
@@ -1072,13 +1101,13 @@ partial class Hunt {
   route.Search(10,10);plan=route;
   other.x=13;far.x=15;far.detour=other.detour=true;
   locked[0]=far;waypoint=90;
-  Valid(SelectTarget(Rank(new[]{far,other},10,10),ref plan)==other&&waypoint==-1);
+  Valid(SelectTarget(MeasureTargets(new List<Target>{far,other},ref plan),ref plan)==other&&waypoint==-1);
   far.detour=false;
-  Valid(SelectTarget(Rank(new[]{far,other},10,10),ref plan)==far);
+  Valid(SelectTarget(MeasureTargets(new List<Target>{far,other},ref plan),ref plan)==far);
   far.detour=true;
   for(int y=1;y<14;y++)route.floor[route.At(11,y)]=false;
   far.x=6;route.Search(10,10);locked[0]=other;
-  Valid(SelectTarget(Rank(new[]{far,other},10,10),ref plan)==far);
+  Valid(SelectTarget(MeasureTargets(new List<Target>{far,other},ref plan),ref plan)==far);
   locked[0]=null;
   var o=new Options();
   Valid(NextSlot(o,false)==AttackSlot.Left&&NextSlot(o,true)==AttackSlot.Left);
@@ -1122,7 +1151,8 @@ partial class Hunt {
   Valid(path.Contains(fork.At(5,8))&&path.Count(a=>fork.doors[a]!=null)==1);
   for(int x=2;x<=8;x++)corridor.floor[corridor.At(x,4)]=true;
   corridor.Search(4,5);
-  Valid(SelectTarget(new List<Target>{goal},ref corridor)==goal&&corridor.doors[corridor.At(5,5)]==null);
+  var choices=MeasureTargets(new List<Target>{goal},ref corridor);
+  Valid(SelectTarget(choices,ref corridor)==goal&&corridor.doors[corridor.At(5,5)]==null);
   barrels.Clear();locked[0]=null;
   Console.WriteLine("Pursuit limits, blocked barrel and detour tests passed.");
  }
@@ -1188,11 +1218,12 @@ partial class Hunt {
   var front=new Target{type=7,id=101,x=2,y=5};
   var far=new Target{type=7,id=102,x=6,y=4,detour=true};
   locked[0]=far;
-  var both=Rank(new[]{far,front},tx,ty);
+  var both=MeasureTargets(new List<Target>{far,front},ref plan);
   Valid(!prefs.ChaseFirst&&ClosestMob(both,ref plan)==front);
   prefs.ChaseFirst=true;
   Valid(ClosestMob(both,ref plan)==far);
   Array.Fill(plan.floor,false);plan.Search(tx,ty);
+  both=MeasureTargets(both,ref plan);
   Valid(ClosestMob(both,ref plan)==front);
   prefs.ChaseFirst=false;locked[0]=null;
   Valid(AimLift(front)==0);
@@ -1229,6 +1260,7 @@ partial class Hunt {
   }
   Console.WriteLine("X toggle and two chime WAVs passed.");
   RouteTests();
+  DistanceTests();
   ResumeTests();
   CombatTests();
   StrategyTests();
@@ -1288,11 +1320,11 @@ partial class Hunt {
   Application.SetHighDpiMode(HighDpiMode.SystemAware);
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   if(args.Length>0){
-   diagnostic=true;Test();SettingsTest();
+   diagnostic=true;Test();SettingsTest();PotionTest();
    if(args[0]=="test")return;
    if(args[0]=="preview"){Preview();return;}
    using(var p=Process.GetProcessById(int.Parse(args[0]))){window=p.MainWindowHandle;Attach(p);}
-   var list=Scan();Routes plan=null;var chosen=SelectTarget(list,ref plan);
+   Routes plan=null;var list=MeasureTargets(Scan(),ref plan);var chosen=SelectTarget(list,ref plan);
    var step=chosen==null||chosen.detour?Navigate(chosen,plan):chosen;
    int a,i,t;Console.WriteLine("Read only: dungeon {0}, player {1},{2}, planned {3}, empty action slot {4}",R(world+188),tx,ty,step==null?"wait":step.name,IdleSlot(out a,out i,out t));
    var record=Read(player+0x1b0,56);

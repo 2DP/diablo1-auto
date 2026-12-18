@@ -12,11 +12,12 @@
     <PublishTrimmed>false</PublishTrimmed>
     <DebugType>none</DebugType>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <Version>2.4.3</Version>
+    <Version>2.5.3</Version>
     <Product>벨제붑 자동사냥</Product>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="AutoHunt.cs" />
     <Compile Include="Dashboard.cs" />
+    <Compile Include="Potions.cs" />
   </ItemGroup>
 </Project>
